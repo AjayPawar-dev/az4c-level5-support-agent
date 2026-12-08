@@ -39,3 +39,28 @@ I chose model-proposed tool calls with Python validation. The model can interpre
 - AZ4C Level 5 assignment instructions and supplied starter README.
 - Supplied project files: `support/tools.py`, `llm.py`, and `data/generate.py`.
 - Project tests, including `tests/test_sample.py` and `tests/test_my_conversations.py`.
+
+## Workflow diagram
+
+```mermaid
+flowchart TD
+    A[Customer messages] --> B[Rebuild conversation context]
+    B --> C[LLM proposes one reply or tool call]
+    C --> D[Python validates proposal and customer-provided values]
+    D --> E{Proposed action}
+    E -->|Order lookup or tracking| F[Verify order ownership]
+    F --> G[Run tool and validate result]
+    G --> H[Pass only verified facts to planner]
+    H --> C
+    E -->|Refund| I[Verify ownership, amount, and policy]
+    I --> J[Call human approval callback]
+    J --> K{Approval is exactly True?}
+    K -->|Yes| L[Request refund and validate result]
+    K -->|No| M[Do not issue refund]
+    E -->|Unclear or unsupported| N[Ask for clarification or hand off]
+    L --> O[Reply using verified result]
+    M --> O
+    G --> O
+```
+
+**Explanation:** The model suggests what to do next, but Python checks the suggestion before acting. For order details or tracking, Python verifies ownership before using the tool result. A refund also needs every policy check and a successful human approval before the refund tool can run. The customer receives a reply based on verified information; unclear or unsupported requests are clarified or handed to a person.
