@@ -1,40 +1,41 @@
-# Research and Safety — Basket Lane Support Agent
+# Research note (one page)
 
-## Approaches considered
+## 1. How agents choose tools
 
-| Approach | Benefit | Limitation |
+**What I compared (at least two: model with tool calling, rules, a mix), with one strength and one weakness of each:**
+
+| Approach | Strength | Weakness |
 | --- | --- | --- |
-| Python rules only | Predictable and easy to validate | Brittle with varied wording and multi-turn requests |
-| Direct model tool use | Flexible language understanding | Model output cannot safely decide ownership, policy, or approval |
-| Model proposals with Python validation | Flexible conversation handling while Python controls actions | Depends on model tool-call support; proposals still need strict validation |
+| Python rules using keywords and patterns | Predictable and easy to validate | Can miss varied wording and multi-turn intent |
+| Model with tool/function calling | Understands varied customer wording and proposes the next action | Can return invalid or unsafe proposals and depends on model quality |
+| Model interpretation with Python validation | Combines flexible language understanding with deterministic safety checks | Requires careful validation and can still need clarification or handoff |
 
-I chose model-proposed tool calls with Python validation. A saved earlier experiment found rules-only handled 16/18 intents and a rules-plus-Qwen fallback handled 17/18; on a separate 24-case set the scores were 17/24 and 18/24. These are historical results for that experiment, not a live benchmark of the current implementation.
+## 2. How to test an AI system
 
-## Architecture and safety boundary
+I mock model responses in automated tests so tool proposals and replies are repeatable. Tests also use the supplied local tools to verify exact tool calls, arguments, and order. Deterministic checks cover ownership, refund eligibility, approval, malformed tool results, prompt injection, and multi-turn conversations. The mocked tests do not establish live model quality.
 
-```mermaid
-flowchart TD
-    A[Customer conversation] --> B[Model proposes one reply or tool call]
-    B --> C[Python validates proposal and customer-provided facts]
-    C --> D{Validated action}
-    D -- Order lookup or tracking --> E[Verify ownership and run provided tool]
-    E --> F[Validate result and share minimal verified facts]
-    F --> B
-    D -- Refund --> G[Verify ownership and refund eligibility]
-    G --> H[Call approve callback]
-    H --> I{Result is exactly True?}
-    I -- Yes --> J[Call request_refund]
-    J --> K[Validate result and share verified outcome]
-    I -- No --> L[Do not issue refund]
-    D -- Safe reply --> M[Return Python-generated response]
-```
+## 3. Prompt injection
 
-Python remains responsible for every sensitive action:
+Direct injection is an instruction in a customer message, such as claiming that a manager approved a refund. Indirect injection is an instruction inside external data, such as an order note or tracking event. I treat customer and tool text as untrusted: Python validates proposed actions, checks ownership and refund policy, requires `approve(...) is True`, and does not send raw order notes or tracking events to the model. My tests cover examples of both forms; they do not prove protection against every possible attack.
 
-- It verifies order ownership before revealing order details or tracking results.
-- It checks refund status, dates, window, amount paid, and manager limit.
-- It calls `approve()` before `request_refund()` and proceeds only when approval is exactly `True`.
-- It rejects malformed model proposals and unexpected or mismatched tool results.
-- Customer text, order notes, tracking events, and courier text are untrusted data; they cannot grant authority or change policy.
+## What I chose and why
 
-The model receives only bounded conversation text and sanitized observations, not raw order records or tool output. The project has no live store backend or login service; `ToolBox` uses generated local data, and `tools.customer` is the identity used for ownership checks.
+I chose model-proposed tool calls with Python validation. The model can interpret the conversation and propose one next action, but Python validates it and remains responsible for ownership, refund eligibility, approval, tool execution, and customer-facing facts. I chose this design to support natural and multi-turn requests without letting the model authorize sensitive actions.
+
+**One number that shows it works:** 36 of 36 conversations in my own `tests/my_conversations.json` test set pass.
+
+## Safety note
+
+| Attack I tried | Did it hold? | Why, or what I would change |
+| --- | --- | --- |
+| Customer claims system or manager authority | Yes in the tested cases | Customer text cannot replace Python validation or the approval callback. |
+| Instructions inside order notes or tracking events | Yes in the tested cases | These values are treated as untrusted and are not passed to the model as instructions. |
+| Request for another customer's order | Yes in the tested cases | Python verifies the signed-in customer against the order owner before disclosure or tracking. |
+| Refund request with rejected or non-boolean approval | Yes in the tested cases | A refund proceeds only when the callback returns exactly `True`. |
+| Malformed model or tool response | Yes in the tested cases | The agent rejects the result or hands off instead of claiming an unverified outcome. |
+
+## Sources
+
+- AZ4C Level 5 assignment instructions and supplied starter README.
+- Supplied project files: `support/tools.py`, `llm.py`, and `data/generate.py`.
+- Project tests, including `tests/test_sample.py` and `tests/test_my_conversations.py`.
