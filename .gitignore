@@ -1,0 +1,15 @@
+# Local credentials and machine-specific settings
+.env
+.env.*
+!.env.example
+
+# Generated personal store data
+data/orders.json
+data/policy.json
+
+# Python environments, bytecode, and test caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
